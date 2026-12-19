@@ -17,8 +17,14 @@ sh_test(
     name = "run_test",
     size = "small",
     srcs = ["run.sh"],
-    args = ["$(rootpath :cli)"],
-    data = [":cli"],
+    args = [
+        "$(rootpath :cli)",
+        "$(rootpath reference.py)",
+    ],
+    data = [
+        ":cli",
+        "reference.py",
+    ],
     tags = [
         "runs_program",
     ],
