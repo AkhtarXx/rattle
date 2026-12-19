@@ -74,7 +74,7 @@ The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootst
 - Our proofs end at a model of x86 and Linux, whose match with the real ones is tested, not proved. It makes assumptions about its environment, and nothing checks them at run time. For example, it assumes the processor and kernel have no bugs, no debugger is attached, and nobody (including the program itself) writes to its memory through `/proc`. See [the threat model summary](rattle/docs/THREAT_MODEL.md#the-machine) and the full lists of assumptions for [Linux](x86-model/x86-user/docs/CLAIM.md) and [the processor](x86-model/x86/docs/CLAIM.md).
 - A check does not defend against hostile build files or forged caches. Do not share AnTT's or Bazel's cache with people or jobs that you do not trust.
 - Rattle makes no guarantees for a program that's built without proofs.
-- The scripts under `tools` and `tests` folders are for trusted input only.
+- Scripts under `tools/` and `tests/` folders at any depth, and example scripts such as those under `rattle/examples/` and `x86-model/x86-examples/`, are for trusted input only.
 
 ## Open questions
 

@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `main` of a crate of tests. `rattle_test` can't yet expect a panic, or link foreign code.
+//! A test harness for compiler crates: each `Test` returns or panics with a given message,
+//! and `run.sh` checks it in its own process. Compiler unit tests use `#[test]` with `rattle_test`
+//! (see `tests/runner/README.md`), which supports `#[should_panic]` and `#[ignore]`; compiler
+//! printing tests use `printing_test` with `compare.sh` instead.
 
 #![dialect(Rust)]
 
