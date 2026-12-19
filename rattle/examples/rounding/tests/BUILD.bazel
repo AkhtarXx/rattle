@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tests:defs.bzl", "program_test")
 
 program_test(
@@ -8,4 +9,20 @@ program_test(
     interpret = False,
     optimize_too = True,
     deps = ["//examples/rounding"],
+)
+
+sh_test(
+    name = "check_misses_test",
+    size = "small",
+    srcs = ["check_misses.sh"],
+    args = [
+        "$(rootpath check_misses.py)",
+        "$(rootpath src/main.rt)",
+        "$(rootpath //examples/rounding:proofs/Misses.antt)",
+    ],
+    data = [
+        "check_misses.py",
+        "src/main.rt",
+        "//examples/rounding:proofs/Misses.antt",
+    ],
 )

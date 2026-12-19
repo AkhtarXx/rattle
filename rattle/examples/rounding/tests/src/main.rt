@@ -47,7 +47,53 @@ fn near_ties() {
     check(tan(4.0455155), 1.2703611);
 }
 
+// Every pair in proofs/Misses.antt, as (argument bits, nearest bits).
+// Each expected bit pattern was checked independently by rounding the exact
+// value, computed with 220-digit decimal arithmetic, to nearest binary32.
+fn documented_misses() {
+    check(exp2(f32::from_bits(0x3b429d37)), f32::from_bits(0x3f804385));
+    check(exp2(f32::from_bits(0xbcf3a937)), f32::from_bits(0x3f7ac6b1));
+
+    check(sinh(f32::from_bits(0x3a1285ff)), f32::from_bits(0x3a1285ff));
+    check(sinh(f32::from_bits(0xba1285ff)), f32::from_bits(0xba1285ff));
+
+    check(ln(f32::from_bits(0x3c413d3a)), f32::from_bits(0xc08e158f));
+    check(ln(f32::from_bits(0x41178feb)), f32::from_bits(0x400fe5e7));
+    check(ln(f32::from_bits(0x4c5d65a5)), f32::from_bits(0x418f034b));
+    check(ln(f32::from_bits(0x65d890d3)), f32::from_bits(0x4254d1f9));
+    check(ln(f32::from_bits(0x6f31a8ec)), f32::from_bits(0x42845a89));
+
+    check(log10(f32::from_bits(0x0efeee7a)), f32::from_bits(0xc1e99d23));
+
+    check(ln_1p(f32::from_bits(0x35400003)), f32::from_bits(0x353fffff));
+    check(ln_1p(f32::from_bits(0x3710001b)), f32::from_bits(0x370ffff3));
+    check(ln_1p(f32::from_bits(0x3efd81ad)), f32::from_bits(0x3ecdeee1));
+    check(ln_1p(f32::from_bits(0x41078feb)), f32::from_bits(0x400fe5e7));
+    check(ln_1p(f32::from_bits(0x65d890d3)), f32::from_bits(0x4254d1f9));
+    check(ln_1p(f32::from_bits(0x6f31a8ec)), f32::from_bits(0x42845a89));
+    check(ln_1p(f32::from_bits(0xb53ffffd)), f32::from_bits(0xb5400001));
+    check(ln_1p(f32::from_bits(0xb70fffe5)), f32::from_bits(0xb710000d));
+    check(ln_1p(f32::from_bits(0xbb0ec8c4)), f32::from_bits(0xbb0ef0a5));
+
+    check(asinh(f32::from_bits(0x4bdd65a5)), f32::from_bits(0x418f034b));
+    check(asinh(f32::from_bits(0x655890d3)), f32::from_bits(0x4254d1f9));
+    check(asinh(f32::from_bits(0x6eb1a8ec)), f32::from_bits(0x42845a89));
+    check(asinh(f32::from_bits(0xcbdd65a5)), f32::from_bits(0xc18f034b));
+    check(asinh(f32::from_bits(0xe55890d3)), f32::from_bits(0xc254d1f9));
+    check(asinh(f32::from_bits(0xeeb1a8ec)), f32::from_bits(0xc2845a89));
+
+    check(acosh(f32::from_bits(0x655890d3)), f32::from_bits(0x4254d1f9));
+    check(acosh(f32::from_bits(0x6eb1a8ec)), f32::from_bits(0x42845a89));
+
+    check(acos(f32::from_bits(0x328885a3)), f32::from_bits(0x3fc90fdb));
+    check(acos(f32::from_bits(0x39826222)), f32::from_bits(0x3fc907b5));
+
+    check(atan(f32::from_bits(0x3d8d6b23)), f32::from_bits(0x3d8d31c3));
+    check(atan(f32::from_bits(0xbd8d6b23)), f32::from_bits(0xbd8d31c3));
+}
+
 fn main() {
     missed_by_core();
     near_ties();
+    documented_misses();
 }
