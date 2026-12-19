@@ -5602,6 +5602,30 @@ fn take_axioms(args: &mut Vec<String>) -> Result<Vec<String>, ExitCode> {
     Ok(list.split(',').map(String::from).collect())
 }
 
+/// `--recheck-links DIR` anywhere in `args`, removed with its folder if present: the folder. A
+/// missing folder, or a next argument that is another switch, is a usage error (exit 2) saying why.
+fn take_recheck_links(args: &mut Vec<String>) -> Result<Option<String>, ExitCode> {
+    const FLAG: &str = "--recheck-links";
+    let Some(k) = args.iter().position(|a| a == FLAG) else {
+        return Ok(None);
+    };
+    // (no folder: nothing follows, or what follows is another switch)
+    let Some(folder) = args.get(k + 1).filter(|s| !s.starts_with('-')).cloned() else {
+        say(format_args!(
+            "antt: {FLAG} takes the folder of all steps' records as the next argument: `{FLAG} DIR`"
+        ));
+        return Err(ExitCode::from(2));
+    };
+    if args[k + 2..].iter().any(|a| a == FLAG) {
+        say(format_args!(
+            "antt: {FLAG} given twice; name the folder of all steps' records once"
+        ));
+        return Err(ExitCode::from(2));
+    }
+    args.drain(k..k + 2);
+    Ok(Some(folder))
+}
+
 /// The native extensions of a command on `path`, a file or a folder: those of the flag (`flagged`) and
 /// those that the project file over `path` names (`antt_elab::session::natives_of`, which every check asks again for
 /// itself). Asked here so that a list that cannot be had is a usage error (exit 2), said once, before anything is checked.
@@ -5813,10 +5837,14 @@ fn take_flags(
     };
     use antt_elab::interface::Taken;
     let is_told = !is(&["info", "tokens", "interface"]);
+    // (`--recheck-links` takes a value, so it is read before the switches that stand alone:
+    // `--recheck-links --interfaces` must see `--interfaces`, not the file after it)
+    let links = match is_told {
+        true => take_recheck_links(args)?,
+        false => None,
+    };
     let on_trust = is_told && take_flag(args, "--interfaces");
-    let links = args.iter().position(|a| a == "--recheck-links");
-    let links = links.filter(|k| is_told && k + 1 < args.len());
-    let interfaces = match links.and_then(|k| args.drain(k..k + 2).next_back()) {
+    let interfaces = match links {
         Some(folder) => Taken::Linked(folder.into()),
         None if on_trust => Taken::Unlinked,
         None => Taken::No,
@@ -6932,6 +6960,73 @@ fn peak_rss_mb() -> u64 {
                 .and_then(|kb| kb.parse::<u64>().ok())
         })
         .map_or(0, |kb| kb / 1024)
+}
+
+#[cfg(test)]
+mod take_flags_tests {
+    use super::*;
+    use antt_elab::interface::Taken;
+
+    fn strings(xs: &[&str]) -> Vec<String> {
+        xs.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// A value-taking flag never reads a following switch for its value: `--recheck-links
+    /// --no-cache` is a usage error, not a records folder named `--no-cache`; the same holds when
+    /// `--interfaces` stands beside it.
+    #[test]
+    fn recheck_links_needs_a_folder_and_does_not_take_a_flag() {
+        let registry = NativeRegistry::new(antt_native::ALL);
+        for given in [
+            &["--recheck-links", "--no-cache", "A.antt"][..],
+            &["--recheck-links", "--interfaces", "A.antt"][..],
+            &["--interfaces", "--recheck-links", "--no-cache", "A.antt"][..],
+            &["--recheck-links"][..],
+        ] {
+            let mut args = strings(given);
+            let before = args.clone();
+            assert!(
+                take_flags("check", &mut args, registry).is_err(),
+                "{given:?}"
+            );
+            assert_eq!(
+                args, before,
+                "{given:?}: --recheck-links consumed a following switch"
+            );
+        }
+    }
+
+    /// `--recheck-links` given twice is a usage error, and the arguments are left as given.
+    #[test]
+    fn recheck_links_given_twice_is_a_usage_error() {
+        let registry = NativeRegistry::new(antt_native::ALL);
+        let mut args = strings(&["--recheck-links", "a", "--recheck-links", "b", "A.antt"]);
+        let before = args.clone();
+        // (the first folder is valid, so the only error branch here is the given-twice one)
+        assert!(
+            take_flags("check", &mut args, registry).is_err(),
+            "duplicate --recheck-links was accepted"
+        );
+        assert_eq!(
+            args, before,
+            "duplicate --recheck-links changed its arguments"
+        );
+    }
+
+    /// A folder after `--recheck-links` is still taken, and the switches after it are parsed.
+    #[test]
+    fn recheck_links_takes_its_folder_before_later_switches() {
+        let registry = NativeRegistry::new(antt_native::ALL);
+        let mut args = strings(&["--recheck-links", "records", "--no-cache", "A.antt"]);
+        let flags = take_flags("check", &mut args, registry).expect("flags");
+        assert!(
+            matches!(&flags.interfaces, Taken::Linked(folder) if folder.as_path() == std::path::Path::new("records")),
+            "{:?}",
+            flags.interfaces
+        );
+        assert!(flags.no_cache);
+        assert_eq!(args, strings(&["A.antt"]));
+    }
 }
 
 #[cfg(test)]
