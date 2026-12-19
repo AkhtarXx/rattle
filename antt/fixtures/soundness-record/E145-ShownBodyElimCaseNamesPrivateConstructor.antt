@@ -1,0 +1,32 @@
+-- expect: reject [Scope] x
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- soundness-record: E145 (open (listed), N)
+-- "a case of an `elim` in a shown body may name a private type's constructors"
+--
+-- Known-open regression fixture. Do not move this under fixtures/surface/reject
+-- until the row is cured: fixture_gate.rs has no expected-failure mechanism.
+--
+-- The body of `abbrev pub x` is shown to other modules. Its `elim` has a case
+-- for `cb`, a private constructor of the private type `B` in the same `mutual`
+-- block as the public type `A`. `Ast::definitions_named` walks an `elim`'s
+-- scrutinee, motives and case bodies, but not its case patterns (`Case.con`),
+-- so the privacy check `scope/shown.rs` does not see `cb` in this case pattern.
+--
+-- Current behavior (open bug): accepted (exit status 0).
+-- Expected after fix: refused [Scope] at `x`, naming `B`/`cb` as a private
+-- name in a shown body ("so other modules would meet a name that they cannot
+-- write").
+pub data N : Type 0 where
+  z : N
+
+mutual
+  pub data A : Type 0 where
+    ca : A
+
+  data B : Type 0 where
+    cb : B
+
+abbrev pub x : A → N
+x a = elim a as (λ _. N) (λ _. N) [ ca ↦ z | cb ↦ z ]

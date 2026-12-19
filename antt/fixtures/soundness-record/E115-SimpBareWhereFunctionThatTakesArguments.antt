@@ -1,0 +1,52 @@
+-- expect: accept
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- soundness-record: E115 (open (listed), S)
+-- "`simp` and `rw` read a lemma about a `where` function otherwise than one
+-- about a top-level `abbrev` with the same clauses"
+--
+-- docs/primer-tactics.md, under "`simp` with a lemma that states `A ↔ B`":
+-- "The bare name of a `where` function `l` that takes arguments does not: give
+-- it one, `l _` or `l {k = _}` (a known fault)."
+--
+-- Known-open regression fixture. Do not move this under fixtures/surface/accept
+-- until the row is cured: fixture_gate.rs has no expected-failure mechanism.
+--
+-- `top` is a top-level `abbrev` with type `(k : N) → Iff (P k) (Q k)`.
+-- `simp top h` is admitted: the entry ends in a pair of converse functions
+-- and its argument `k` is found from the goal. `given` writes `l _` for the
+-- same `where` function and is admitted too. In `bare`, the bare name `l` of
+-- that `where` function is refused at the `simp` entry (`RewriteNeedsPath`),
+-- with the advice to give it an argument (`a-where-function-is-no-pair`).
+--
+-- Current behavior (open bug): `top`, `by_top` and `given` are admitted;
+-- `bare` is refused at its `simp` entry with `RewriteNeedsPath` and the
+-- advice "give `l` an argument" (exit status 1 for the file).
+-- Expected after fix: all four declarations in the block (`top`, `by_top`,
+-- `bare`, `given`) are admitted (exit status 0).
+data N : Type 0 where
+  z : N
+  s : N → N
+
+abbrev Iff : Type 0 → Type 0 → Type 0
+Iff A B = (A → B) × (B → A)
+
+mod _ (P Q : N → Type 0) (f : (k : N) → P k → Q k) (g : (k : N) → Q k → P k) (n : N) where
+  abbrev top : (k : N) → Iff (P k) (Q k)
+  top k = (f k, g k)
+
+  by_top : Q n → P n
+  by_top h = simp top h
+
+  bare : Q n → P n
+  bare h = simp l h
+    where
+      l : (k : N) → Iff (P k) (Q k)
+      l k = (f k, g k)
+
+  given : Q n → P n
+  given h = simp (l _) h
+    where
+      l : (k : N) → Iff (P k) (Q k)
+      l k = (f k, g k)

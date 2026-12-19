@@ -1,0 +1,49 @@
+-- expect: accept
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- soundness-record: E101 (open (listed), S)
+-- "`simp` counts a law such as `f x y ≡ f x x` as a permutation, so the order
+-- of binders decides a verdict and a statement"
+--
+-- Known-open regression fixture. Do not move this under fixtures/surface/accept
+-- until the row is cured: fixture_gate.rs has no expected-failure mechanism.
+--
+-- `permutes` (crates/antt-tactics/src/simp/apply.rs) only checks that the values noted
+-- when matching the left side against the right side are bare variables. For
+-- `f x y ≡ f x x` both notes are `x`, so the law is wrongly treated as a
+-- permutation and `simp` applies it only when the right side is smaller in
+-- `simp`'s written order. With binders `(y x : N)`, `f x x` is not smaller than
+-- `f x y`, so `simp law at h` refuses. With binders `(x y : N)` it is smaller
+-- and the same proof is admitted.
+--
+-- Current behavior (open bug): `good` is admitted; `bad` is refused with
+-- [RewriteNoOccurrence] and a message saying `law` permutes or repeats its
+-- variables (exit status 1 for the file).
+-- Expected after fix: both `good` and `bad` are admitted (exit status 0).
+data N : Type 0 where
+  z : N
+  s : N → N
+
+infix 4 ◌≡◌
+abbrev ◌≡◌ {ℓ} : {A : Type ℓ} → A → A → Type ℓ
+◌≡◌ {A = A} a b = (i : 𝕀) → A [ i = 0 ↦ a | i = 1 ↦ b ]
+
+abbrev refl {ℓ} : {A : Type ℓ} {a : A} → a ≡ a
+refl {a = a} = λ _. a
+
+f : N → N → N
+f x y = x
+
+law : (x y : N) → f x y ≡ f x x
+unfolding f
+law x y = refl
+
+-- Bind `x` before `y`: `f x x` is smaller than `f x y` in `simp`'s order.
+good : (P : N → Type 0) (x y : N) → P (f x y) → P (f x x)
+good P x y h = simp law at h
+
+-- Bind `y` before `x`: `f x x` is not smaller than `f x y`, so the law is
+-- wrongly skipped as a permutation that would make the term larger.
+bad : (P : N → Type 0) (y x : N) → P (f x y) → P (f x x)
+bad P y x h = simp law at h

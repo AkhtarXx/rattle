@@ -1,0 +1,53 @@
+-- expect: accept
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- soundness-record: R57 (open (listed), S)
+-- "the recursion that a fired clause leaves is read back as bare cases, so a
+-- later `rw` or `simp` takes another place or lemma; a shape that real text
+-- can write"
+--
+-- docs/primer-tactics.md, under `rw`:
+-- "A lemma on `take (suc n) m` can miss the `take 2 l` that a clause has left,
+-- and `rw` may take a later place (a known fault): write its arguments,
+-- `rw (e, lemma 1 l)`."
+--
+-- Known-open regression fixture. Do not move this under fixtures/surface/accept
+-- until the row is cured: fixture_gate.rs has no expected-failure mechanism.
+--
+-- `take (s (s (s z))) (cons x l)` fires its clause of `take` and leaves the
+-- recursion `take (s (s z)) l` (`take 2 l`), which is read back as bare cases.
+-- The lemma `lem` has left side `take 2 ?xs`, which fits that recursion and
+-- the later written `take 2 m`, but not the outer `take 3 (cons x l)`.
+-- Bare `rw lem` misses the recursion left by the fired clause and rewrites
+-- the later place; `given` writes `lem`'s argument as the primer says.
+--
+-- Current behavior (open bug): `given` is admitted; `bare` is refused
+-- [TypeMismatch] because `rw lem at h` rewrites the later place
+-- (exit status 1 for the file).
+-- Expected after fix: both `bare` and `given` are admitted (exit status 0).
+data N : Type 0 where
+  z : N
+  s : N → N
+
+data List : Type 0 where
+  nil : List
+  cons : N → List → List
+
+infix 4 ◌≡◌
+abbrev ◌≡◌ {ℓ} : {A : Type ℓ} → A → A → Type ℓ
+◌≡◌ {A = A} a b = (i : 𝕀) → A [ i = 0 ↦ a | i = 1 ↦ b ]
+
+abbrev take : N → List → List
+take z xs = nil
+take (s n) nil = nil
+take (s n) (cons x xs) = cons x (take n xs)
+
+mod _ (P : List → List → Type 0) (x : N) (l m : List) (lem : (xs : List) → take (s (s z)) xs ≡ nil) where
+  bare : P (take (s (s (s z))) (cons x l)) (take (s (s z)) m)
+      → P (cons x nil) (take (s (s z)) m)
+  bare h = rw lem at h
+
+  given : P (take (s (s (s z))) (cons x l)) (take (s (s z)) m)
+      → P (cons x nil) (take (s (s z)) m)
+  given h = rw (lem l) at h
