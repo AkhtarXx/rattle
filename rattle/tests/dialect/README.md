@@ -159,6 +159,8 @@ Macros don't record their edition, so what one writes follows its caller's. But 
 
 ## Limits
 
+Both dialects use ASCII identifiers only: letters, digits and `_`. A non-ASCII character where a token starts has its own error. Unicode `XID_Start` and `XID_Continue` names aren't supported yet.
+
 Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it refuses these:
 
 - **A path such as `<dyn A>::max` to `A`'s method,** if a library trait has a method of that name that takes `self`. For `into`, the library's method runs in its place. Write `A::max`.

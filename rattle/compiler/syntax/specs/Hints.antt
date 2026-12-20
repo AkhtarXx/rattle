@@ -9,7 +9,8 @@ from Rattle.syntax.specs.Input use Input, size
 from Rattle.syntax.specs.Lookahead use
     Test, after_optional, after_token, at, at_word, holds, next, non, second, second_is, ◌and◌, ◌or◌
 from Rattle.syntax.types use
-    Bang, End, Identifier, OpenExpression, OpenPath, Quoted, SlashStar, Unknown
+    Bang, ColonColon, Crate, End, Identifier, OpenExpression, OpenPath, Quoted, SelfType, SelfValue,
+    SlashStar, Super, Unknown
 from RattleLemmas.Tests use if◌then◌else◌
 from RattleLemmas.Text use codes
 from std.Bool use Bool, false, ◌&&◌
@@ -84,7 +85,15 @@ unfoldable pub hints_len : (is_closure : Bool) → Input → ℕ
 hints_len is_closure input = size input - size (after_hints MAX_FILE_BYTES is_closure input)
 
 abbrev pub at_call : Test
-at_call = at Identifier and (second "!" or second "::") and non (at_word (codes "macro_rules"))
+at_call =
+    (at Identifier and (second "!" or second "::")
+      or at SelfValue
+      or at SelfType
+      or at Crate
+      or at Super
+      or at ColonColon
+      or at OpenPath)
+    and non (at_word (codes "macro_rules"))
 
 unfoldable pub at_hinted_call : Test
 at_hinted_call input = at_call (after_hints MAX_FILE_BYTES false input)

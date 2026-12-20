@@ -150,10 +150,21 @@ fn ends_statement(byte: u8) -> bool {
 fn starts_as_item(text: &[u8]) -> bool {
     match (byte_at(text, 0), byte_at(text, 1)) {
         (b'#', _) | (b'a', b's') | (b'c', b'o') | (b'e', b'n' | b'x') | (b'f', b'i' | b'n') => true,
-        (b'g', b'h') | (b'i', b'm') | (b'm', b'a' | b'o') | (b'p', b'u') | (b's', b't') => true,
+        (b'g', b'h') | (b'i', b'm') | (b'm', b'a' | b'o') | (b'p', b'u') | (b's', b'a' | b't') => {
+            true
+        }
         (b't', b'r' | b'y') | (b'u', b'n' | b's') => true,
         _ => false,
     }
+}
+
+fn starts_safe_item(text: &[u8]) -> bool {
+    if !text.starts_with("safe".as_bytes()) {
+        return false;
+    }
+    let rest = &text[4.min(text.len())..];
+    let next = scan::token(&rest[scan::trivia_len(rest)..]).0;
+    next == Fn || next == Static || next == End
 }
 
 fn may_be_item(text: &[u8]) -> bool {
@@ -168,7 +179,11 @@ fn may_be_item(text: &[u8]) -> bool {
         Const | Enum | Fn | Ghost | Impl | Mod | Static | Struct | Trait | TypeKeyword | Use => {
             true
         }
-        _ => text.starts_with("macro_rules".as_bytes()) || text.starts_with("asm".as_bytes()),
+        _ => {
+            text.starts_with("macro_rules".as_bytes())
+                || text.starts_with("asm".as_bytes())
+                || starts_safe_item(text)
+        }
     }
 }
 
