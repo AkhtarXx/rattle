@@ -3,7 +3,7 @@
 
 use crate::fixture::{accepted, core, resolve};
 use limits::Limit;
-use resolve::{BuildTarget, Error, ImplError, Interface};
+use resolve::{BuildTarget, Error, Expectation, ImplError, Interface, test_expectation};
 
 fn assert_refused(text: &str, expected: Error) {
     let (_definitions, errors) = resolve("app", text, &[core()]);
@@ -268,6 +268,115 @@ fn cyclic_constants() {
         Error::CyclicConstant,
     );
     assert_accepted("const A: u8 = B + B; const B: u8 = C; const C: u8 = 1;");
+}
+
+#[test]
+fn cyclic_constants_in_every_expression_position() {
+    for text in [
+        "const A: u8 = { return A; };",
+        "const A: u8 = { let _ = A..1u8; 1 };",
+        "const A: u8 = { let _ = A?; 1 };",
+        "const A: u8 = { let _ = A.await; 1 };",
+        "const A: u8 = do { let _ = A; 1 } finally { };",
+        "const A: u8 = { for _ in A..1u8 { } 1 };",
+        "const A: u8 = { let _ = &raw const A; 1 };",
+        "const A: u8 = { let _ = [0u8; A as usize]; 1 };",
+        "const A: u8 = { let mut x = [0u8; 1]; x[A as usize] = 1; x[0] };",
+        "struct S { x: u8 } const A: u8 = S { x: 1, ..A };",
+        "fn f<const N: usize>() -> u8 { 0 } const A: u8 = f::<{A}>();",
+        "struct S<const N: usize>(u8); const A: u8 = S::<A>(0).0;",
+        "const A: u8 = { let x = [0u8; 1]; x[A as usize] = 1; x[0] };",
+    ] {
+        assert_refused(text, Error::CyclicConstant);
+    }
+
+    assert_accepted(
+        "const A: u8 = { let _ = [0u8; B as usize]; 1 }; const B: u8 = 1;",
+    );
+    assert_accepted(
+        "fn f<const N: usize>() -> u8 { 0 } const A: u8 = f::<{B}>(); const B: usize = 1;",
+    );
+    assert_accepted(
+        "struct S { x: u8 } const B: S = S { x: 1 }; const A: u8 = S { x: 1, ..B }.x;",
+    );
+}
+
+#[test]
+fn raw_strings_in_attributes_and_abis() {
+    for text in [
+        "unsafe extern \"C\" { #[link_name = r\"C\"] fn puts(p: *const u8) -> i32; }",
+        "unsafe extern r\"C\" { fn abs(x: i32) -> i32; }",
+        "unsafe extern r\"Rattle\" { fn linked(); }",
+        "extern r\"C\" fn callback() {}",
+        "#[test] #[should_panic = r\"boom\"] fn t() {}",
+        "#[test] #[should_panic(expected = r\"boom\")] fn t() {}",
+        "#[rust_path = r\"a\"] extern r\"Rust\" { #[rust_name = r\"other\"] fn f(); }",
+        "#[unsafe(export_name = r\"exported\")] extern r\"C\" fn exported() {}",
+        "#![edition = r\"2026\"] #![targets(r\"x86_64-linux\")]",
+    ] {
+        assert_accepted(text);
+    }
+    accepted(
+        "core",
+        "#[lang = r\"prelude\"] pub mod prelude {}",
+        &[],
+    );
+    accepted(
+        "std",
+        "#[intrinsic = r\"abort\"] fn f() -> !;",
+        &[core()],
+    );
+    accepted(
+        "core",
+        "#[lang = r\"prelude\"] pub mod prelude {} #[system_call = r\"report\"] unsafe fn f(text: *const u8, size: usize) -> isize;",
+        &[],
+    );
+}
+
+#[test]
+fn raw_strings_still_check_their_text() {
+    assert_refused(
+        "unsafe extern \"C\" { #[link_name = r\"two words\"] fn spaced(); }",
+        Error::MalformedAttribute,
+    );
+    assert_refused(
+        "#[rust_path = r\"a::<u8>\"] extern r\"Rust\" {}",
+        Error::MalformedAttribute,
+    );
+    assert_refused(
+        "extern r\"system\" {}",
+        Error::Unsupported(resolve::Feature::Abi),
+    );
+    assert_refused(
+        "extern r\"Rattle\" {}",
+        Error::Foreign(resolve::ForeignError::SafeExtern),
+    );
+    assert_refused(
+        "extern r\"system\" fn other() {}",
+        Error::Unsupported(resolve::Feature::FunctionAbi),
+    );
+    assert_refused("#![edition = r\"2015\"]", Error::UnknownEdition);
+    assert_refused("#![targets(r\"wasm64\")]", Error::UnknownTarget);
+}
+
+#[test]
+fn raw_should_panic_keeps_backslashes() {
+    let file = crate::fixture::parsed("#[test] #[should_panic = r\"a\\nb\"] fn t() {}");
+    let item = file.file().items().element(0);
+    match test_expectation(item) {
+        Ok(Some(Expectation::Panics(bytes))) => {
+            assert_eq!(bytes, vec![b'a', b'\\', b'n', b'b']);
+        }
+        _ => panic!("a raw message is not unescaped"),
+    }
+    let file = crate::fixture::parsed("#[test] #[should_panic = \"a\\nb\"] fn t() {}");
+    let item = file.file().items().element(0);
+    match test_expectation(item) {
+        Ok(Some(Expectation::Panics(bytes))) => {
+            assert_eq!(bytes, vec![b'a', b'\n', b'b']);
+        }
+        _ => panic!("an ordinary message is unescaped"),
+    }
 }
 
 #[test]

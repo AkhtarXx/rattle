@@ -9,7 +9,7 @@ use crate::error::Outcome;
 use crate::resolver::{declares_form, refuse_form};
 use crate::{Error, Feature, ForeignError};
 use base::Span;
-use syntax::escapes::{Escapes, unescape};
+use syntax::escapes::bytes_of;
 use syntax::{
     Attribute, Clause, Enum, Expr, ExprKind, Fields, Function, GenericKind, Item, ItemKind, List,
     Literal, Path,
@@ -249,7 +249,7 @@ pub(crate) fn string<'s>(attributes: Attributes<'s>, name: &str) -> Outcome<Opti
 
 pub(crate) fn string_in(value: Expr<'_>) -> Option<&str> {
     if let ExprKind::Literal(token) = value.kind()
-        && let Ok(Literal::String(text)) = token.value()
+        && let Ok(Literal::String(text) | Literal::RawString(text)) = token.value()
     {
         return Some(text);
     }
@@ -499,7 +499,15 @@ fn expected_message(attribute: Attribute<'_>) -> Option<Vec<u8>> {
         },
         _ => return None,
     };
-    unescape(string_in(literal)?.as_bytes(), Escapes::Characters)
+    let ExprKind::Literal(token) = literal.kind() else {
+        return None;
+    };
+    let value = token.value().ok()?;
+    if matches!(value, Literal::String(_) | Literal::RawString(_)) {
+        bytes_of(value)
+    } else {
+        None
+    }
 }
 
 pub(crate) fn is_non_exhaustive(attributes: Attributes<'_>) -> bool {

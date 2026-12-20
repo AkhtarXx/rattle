@@ -10,7 +10,8 @@ use crate::fragment::Value;
 use crate::token::Tokens;
 use base::Span;
 use syntax::{
-    FieldKind, Fields, File, Generic, GenericKind, Ident, Item, ItemKind, List, TokenBuf, TokenKind,
+    Bound, FieldKind, Fields, File, Generic, GenericKind, Ident, Item, ItemKind, List, Token,
+    TokenBuf, TokenKind,
 };
 
 pub(super) fn write(built_in: BuiltIn<'_>, item: Value<'_>) -> Result<TokenBuf, Error> {
@@ -136,7 +137,11 @@ fn header<'a>(
     generics: List<'a, Generic<'a>>,
     associated: &TokenBuf,
 ) -> Result<TokenBuf, Error> {
-    let (mut arguments, mut bounds) = (String::new(), String::new());
+    let (mut arguments, mut bounds, mut parameters) =
+        (String::new(), String::new(), TokenBuf::new());
+    if !generics.is_empty() {
+        built_in.quote("<", &mut parameters)?;
+    }
     for index in 0..generics.len() {
         let generic = generics.element(index);
         let parameter = tokens.spelling(index_of(tokens, generic.name().span()));
@@ -144,6 +149,13 @@ fn header<'a>(
         if matches!(generic.kind(), GenericKind::Type { .. }) {
             bounds.push_str(&format!("{parameter}: $::Debug,"));
         }
+        if index > 0 {
+            built_in.quote(",", &mut parameters)?;
+        }
+        push_parameter(tokens, generic, &mut parameters)?;
+    }
+    if !generics.is_empty() {
+        built_in.quote(">", &mut parameters)?;
     }
 
     let (mut out, after_name) = (
@@ -152,7 +164,7 @@ fn header<'a>(
     );
     built_in.mark_derived(&mut out)?;
     built_in.quote("impl", &mut out)?;
-    parameters(built_in, tokens, after_name, &mut out)?;
+    out.append(parameters.input());
     built_in.quote(
         &format!("$::Debug for {}<{arguments}> where {bounds}", name.as_str()),
         &mut out,
@@ -162,39 +174,88 @@ fn header<'a>(
     Ok(out)
 }
 
-/// The list of parameters that starts at `index`, if one does, without their defaults.
-fn parameters(
-    built_in: BuiltIn<'_>,
+/// One generic parameter, without its default.
+fn push_parameter(
     tokens: &Tokens,
-    mut index: usize,
+    generic: Generic<'_>,
     out: &mut TokenBuf,
 ) -> Result<(), Error> {
-    let (mut depth, mut is_default) = (0usize, false);
-    while index < tokens.len() && (depth > 0 || tokens.is(index, TokenKind::Lt)) {
-        let (token, was_default) = (tokens.at(index), is_default);
-        match tokens.spelling(index) {
-            brackets @ ("<" | "<<") => depth = depth.saturating_add(brackets.len()),
-            brackets @ (">" | ">>") => depth = depth.saturating_sub(brackets.len()),
-            joined @ (">=" | ">>=") => {
-                let brackets = joined.strip_suffix("=").unwrap_or(joined);
-                depth = depth.saturating_sub(brackets.len());
-                if depth == 1 {
-                    built_in.quote(brackets, out)?;
-                    is_default = true;
-                }
+    let name = generic.name();
+    let name_index = index_of(tokens, name.span());
+    let (mut start, mut end) = (name_index, end_of(name.span()));
+    match generic.kind() {
+        GenericKind::Lifetime { bounds } | GenericKind::Type { bounds, .. } => {
+            if let Some(bound) = bounds.get(bounds.len().saturating_sub(1)) {
+                end = bound_end(bound);
             }
-            separator @ ("=" | ",") if depth == 1 => is_default = separator == "=",
-            _ => {}
         }
-
-        if !is_default {
-            tokens.copy(index, token.after, out);
-        } else if was_default && depth == 0 {
-            built_in.quote(">", out)?;
+        GenericKind::Const { ty, .. } => {
+            let previous = name_index.saturating_sub(1);
+            if tokens.is(previous, TokenKind::Const) {
+                start = previous;
+            }
+            end = end_of(ty.span());
         }
-        index = token.after;
+        GenericKind::Level => {
+            let previous = name_index.saturating_sub(1);
+            if tokens.spelling(previous) == "level" {
+                start = previous;
+            }
+        }
+    }
+    if let Some(attribute) = generic.attributes().get(0) {
+        let attribute_index = index_of(tokens, attribute.span());
+        if attribute_index < start {
+            start = attribute_index;
+        }
+    }
+    let after = index_of(tokens, Span::new(end, 0));
+    let end = end as usize;
+    let (whole, partial) = if after > start {
+        let last = after - 1;
+        if tokens.at(last).end > end {
+            (last, Some(last))
+        } else {
+            (after, None)
+        }
+    } else {
+        (after, None)
+    };
+    if whole > start {
+        tokens.copy(start, whole, out);
+    }
+    if let Some(index) = partial {
+        push_part(tokens, index, end, out)?;
     }
     Ok(())
+}
+
+/// The start of one token, when a span ends inside it, as in the `>` of `>>`.
+fn push_part(tokens: &Tokens, index: usize, end: usize, out: &mut TokenBuf) -> Result<(), Error> {
+    let Some(token) = tokens.get(index) else {
+        return Ok(());
+    };
+    let length = end.saturating_sub(tokens.at(index).start);
+    let prefix = token
+        .spelling()
+        .get(..length)
+        .ok_or(Error::Syntax(syntax::Error::UnknownCharacter))?;
+    let part = Token::first(prefix).ok_or(Error::Syntax(syntax::Error::UnknownCharacter))?;
+    tokens.keep_apart(index, out);
+    out.push_traced(&part, token.origin(), token.is_joint(), tokens.trace(index));
+    Ok(())
+}
+
+fn bound_end(bound: Bound<'_>) -> u32 {
+    match bound {
+        Bound::Lifetime(name) => end_of(name.span()),
+        Bound::Trait { path, .. } => end_of(path.span()),
+        Bound::Use { span, .. } => end_of(span),
+    }
+}
+
+fn end_of(span: Span) -> u32 {
+    span.start().saturating_add(span.len())
 }
 
 /// What follows the type's `where`, and its `logic l`.

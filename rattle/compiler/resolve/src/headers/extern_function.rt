@@ -60,7 +60,7 @@ pub(super) fn with_abi<'s>(
 
 pub(crate) fn check_abi(abi: LiteralToken<'_>) -> Outcome<()> {
     match abi.value() {
-        Ok(Literal::String("C")) => Ok(()),
+        Ok(Literal::String("C") | Literal::RawString("C")) => Ok(()),
         _ => Err((abi.span(), Error::Unsupported(Feature::FunctionAbi))),
     }
 }
