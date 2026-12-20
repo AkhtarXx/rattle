@@ -30,3 +30,13 @@ program_test(
     root = "server.rt",
     deps = ["//library/std"],
 )
+
+program_test(
+    name = "zones",
+    srcs = ["zones.rt"],
+    interpret = False,
+    output = "zones.txt",
+    proved = False,
+    root = "zones.rt",
+    deps = ["//library/std"],
+)

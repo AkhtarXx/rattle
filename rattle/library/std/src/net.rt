@@ -12,6 +12,7 @@ mod ipv4;
 mod ipv6;
 mod lookup;
 mod parse;
+pub(crate) mod scope;
 mod show;
 pub(crate) mod socket;
 mod socket_addr;

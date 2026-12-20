@@ -1,0 +1,182 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Interface names and numbers in IPv6 scopes.
+//!
+//! The files under `/proc/net` belong to the caller's network namespace, unlike `/sys/class/net`,
+//! which can show the interfaces of another namespace when it is shared or inherited.
+
+use crate::fs;
+use crate::net::{IpAddr, SocketAddr, SocketAddrV4, SocketAddrV6, parse};
+use crate::string::String;
+
+/// Parses an address with an optional `%zone` and adds a port. A numeric zone is the scope id,
+/// and a name is an interface's index. An address with no zone has scope id 0.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn with_port(text: &str, port: u16) -> Option<SocketAddr> {
+    let (address, zone) = match text.split_once('%') {
+        Some((address, zone)) => (address, Some(zone)),
+        None => (text, None),
+    };
+    match parse::ip(address)? {
+        IpAddr::V4(ip) => {
+            if zone.is_some() {
+                None
+            } else {
+                Some(SocketAddr::V4(SocketAddrV4::new(ip, port)))
+            }
+        }
+        IpAddr::V6(ip) => {
+            let scope = match zone {
+                Some(zone) => scope_of(zone)?,
+                None => 0,
+            };
+            Some(SocketAddr::V6(SocketAddrV6::new(ip, port, 0, scope)))
+        }
+    }
+}
+
+/// A numeric zone is the scope id. A name is the interface's index, which is 0 if there is none.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn scope_of(zone: &str) -> Option<u32> {
+    if zone.is_empty() {
+        return None;
+    }
+    let mut all_digits = true;
+    for byte in zone.bytes() {
+        if !byte.is_ascii_digit() {
+            all_digits = false;
+            break;
+        }
+    }
+    if all_digits {
+        return zone.parse::<u32>().ok();
+    }
+    let index = index_of(zone);
+    if index == 0 { None } else { Some(index) }
+}
+
+/// The index of an interface with this name, or 0 if it isn't there.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn index_of(name: &str) -> u32 {
+    if !is_valid_name(name) {
+        return 0;
+    }
+    if let Some(index) = index_in_inet6(name) {
+        return index;
+    }
+    if let Some(index) = index_in_table("/proc/net/igmp6", name) {
+        return index;
+    }
+    if let Some(index) = index_in_table("/proc/net/dev_mcast", name) {
+        return index;
+    }
+    if let Some(index) = index_in_igmp(name) {
+        return index;
+    }
+    0
+}
+
+#[partial]
+#[never_panics]
+fn is_valid_name(name: &str) -> bool {
+    if name.is_empty() || name.len() >= 16 || name == "." || name == ".." {
+        return false;
+    }
+    for byte in name.bytes() {
+        if byte == b'/' || byte == b'\0' || byte == b'%' || byte.is_ascii_whitespace() {
+            return false;
+        }
+    }
+    true
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+fn read_text(path: &str) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    String::from_utf8(bytes).ok()
+}
+
+/// Each line has the address, the index in hex, then the flags and the name.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn index_in_inet6(name: &str) -> Option<u32> {
+    let text = read_text("/proc/net/if_inet6")?;
+    for line in text.lines() {
+        let mut words = line.split_whitespace();
+        if words.next().is_none() {
+            continue;
+        }
+        let Some(index) = words.next() else { continue };
+        if words.next().is_none() || words.next().is_none() || words.next().is_none() {
+            continue;
+        }
+        let Some(device) = words.next() else { continue };
+        if device == name {
+            return parse_hex(index);
+        }
+    }
+    None
+}
+
+/// Each line starts with the index in decimal and the name.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn index_in_table(path: &str, name: &str) -> Option<u32> {
+    let text = read_text(path)?;
+    for line in text.lines() {
+        let mut words = line.split_whitespace();
+        let Some(index) = words.next() else { continue };
+        let Some(device) = words.next() else { continue };
+        if device == name {
+            return index.parse::<u32>().ok();
+        }
+    }
+    None
+}
+
+/// A line starts with the index and the name, which is followed by a colon.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn index_in_igmp(name: &str) -> Option<u32> {
+    let text = read_text("/proc/net/igmp")?;
+    for line in text.lines() {
+        let mut words = line.split_whitespace();
+        let Some(index) = words.next() else { continue };
+        let Some(device) = words.next() else { continue };
+        if device.strip_suffix(':').unwrap_or(device) == name {
+            return index.parse::<u32>().ok();
+        }
+    }
+    None
+}
+
+#[partial]
+#[never_panics]
+fn parse_hex(text: &str) -> Option<u32> {
+    if text.is_empty() {
+        return None;
+    }
+    let mut value = 0u32;
+    for byte in text.bytes() {
+        let digit = match byte {
+            b'0'..=b'9' => byte.wrapping_sub(b'0'),
+            b'a'..=b'f' => byte.wrapping_sub(b'a').wrapping_add(10),
+            b'A'..=b'F' => byte.wrapping_sub(b'A').wrapping_add(10),
+            _ => return None,
+        };
+        value = value.checked_mul(16)?.checked_add(digit as u32)?;
+    }
+    Some(value)
+}

@@ -1,0 +1,32 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Nameservers and hosts addresses with an IPv6 zone, by number or interface name.
+
+#![dialect(Rust)]
+
+use std::io;
+use std::net::dns::Resolver;
+use std::net::{SocketAddr, ToSocketAddrs};
+
+fn main() -> io::Result<()> {
+    for text in [
+        "nameserver fe80::1%2\n",
+        "nameserver fe80::1%0\n",
+        "nameserver fe80::1%lo\n",
+        "nameserver fe80::1%no_such_interface\n",
+        "nameserver fe80::1%lo\nnameserver 192.0.2.53\n",
+        "nameserver fe80::1%lo\nnameserver fe80::1%2\n",
+        "nameserver 2001:db8::1\n",
+        "nameserver fe80::1\n",
+    ] {
+        println!("{:?}", Resolver::parse(text.as_bytes()).servers);
+    }
+    let direct: Vec<SocketAddr> = "fe80::1%lo:53".to_socket_addrs()?.collect();
+    println!("{direct:?}");
+    let bracketed: Vec<SocketAddr> = "[fe80::1%lo]:53".to_socket_addrs()?.collect();
+    println!("{bracketed:?}");
+    let numeric: Vec<SocketAddr> = "[fe80::1%2]:53".to_socket_addrs()?.collect();
+    println!("{numeric:?}");
+    Ok(())
+}
