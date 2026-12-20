@@ -8577,13 +8577,11 @@ impl Walk<'_, '_> {
                     }
                     Some((a0, a1)) => {
                         let x = occurs(ts, a, 0).then(|| self.fresh(names, binders[0]));
-                        // (The word `Path` is the prelude's. Where something else is spelled so, the item is written whole, and applied.)
-                        let whole = (x.is_none() && self.is_hidden_from_the_prelude(names, "Path"))
-                            .then(|| {
-                                let path =
-                                    self.reference(names, self.floor, 1, "Prim.Path".into(), None);
-                                self.add(Node::Def(Item::Known(path), [].into()))
-                            });
+                        // (The word `Path` is the prelude's. Where something else is spelled so, the surface text writes
+                        // `Prim.Path`, or `package.Prim.Path` where `Prim` too is hidden; core text's `Path` is a keyword
+                        // that no binder hides.)
+                        let hidden_path =
+                            x.is_none() && self.is_hidden_from_the_prelude(names, "Path");
                         self.typed.push(names.len());
                         names.push(x.clone().unwrap_or_else(|| "_".into()));
                         let from = self.nodes.len();
@@ -8602,13 +8600,10 @@ impl Walk<'_, '_> {
                         let a1 = self.go(names, a1);
                         names.pop();
                         self.typed.pop();
-                        match whole {
-                            Some(path) => {
-                                let f = self.add(Node::App(path, a));
-                                Node::App(self.add(Node::App(f, a0)), a1)
-                            }
-                            None => Node::Path(x, a, a0, a1),
+                        if hidden_path {
+                            self.is_behind_prim(names, NodeId(self.nodes.len() as u32));
                         }
+                        Node::Path(x, a, a0, a1)
                     }
                     None => {
                         self.typed.extend(names.len()..names.len() + binders.len());

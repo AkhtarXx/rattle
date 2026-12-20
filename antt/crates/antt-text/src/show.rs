@@ -4871,7 +4871,7 @@ fn lay_out_once(
                     Some(x) => {
                         s.extend([T("PathP ("), Name(x), T(". "), N(*a, Prec::Binder), T(")")])
                     }
-                    None => s.extend([T("Path "), ARGUMENT, N(*a, Prec::Proj)]),
+                    None => s.extend([prim(), T("Path "), ARGUMENT, N(*a, Prec::Proj)]),
                 }
                 s.extend([
                     T(" "),
